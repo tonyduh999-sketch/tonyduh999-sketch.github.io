@@ -1,0 +1,2188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Anderz — VANTA R Configurator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" />
+  <style>
+    :root {
+      --stage: #070505;
+      --bar: #2a2525;
+      --card: #342c2c;
+      --text: #ffffff;
+      --muted: #a89c9c;
+      --accent: #c42a2a;
+      --finish-bg: #f2eeed;
+      --finish-text: #141010;
+      --finish-muted: #6e6464;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--stage);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+      touch-action: none;
+    }
+
+    /* Loading veil */
+    #loader {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: var(--stage);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    #loader.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .loader-mark {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    .loader-mark span {
+      color: var(--accent);
+    }
+    .loader-track {
+      width: 160px;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .loader-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+    .loader-status {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+
+    /* Main app stays at opacity: 0 until fonts + canvas assets + decode() complete */
+    #app {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      opacity: 0;
+      background: var(--stage);
+    }
+
+    /* Stage layers */
+    .stage-viewport {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--stage);
+    }
+
+    .stage-tint {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse 68% 54% at 50% 56%, var(--tint-color, rgba(196, 42, 42, 0.18)) 0%, rgba(7, 5, 5, 0) 72%);
+      transition: opacity 0.35s ease;
+    }
+
+    .car-camera {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: 50% 50%;
+      will-change: transform;
+    }
+
+    /* Exact 16:9 cover frame so image coordinates and wheel overlay stay locked */
+    .car-frame {
+      position: relative;
+      width: max(100vw, 177.7778dvh);
+      height: max(56.25vw, 100dvh);
+      flex-shrink: 0;
+    }
+
+    .car-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      display: block;
+    }
+    .car-layer:not([src]), .car-layer[src=""] {
+      opacity: 0;
+    }
+
+    #car-reveal-wrap {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      clip-path: circle(0% at 50% 54%);
+      will-change: clip-path;
+      display: none;
+    }
+
+    /* Front wheel overlay aligned to side-profile front hub */
+    .wheel-overlay {
+      position: absolute;
+      left: 26.8%;
+      top: 64.5%;
+      width: 13.8%;
+      aspect-ratio: 1 / 1;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 4;
+      opacity: 0;
+    }
+    .wheel-overlay.visible {
+      opacity: 1;
+    }
+    .wheel-overlay img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    #wheel-rim-img {
+      will-change: transform, filter, opacity;
+    }
+    #wheel-caliper-img {
+      z-index: 2;
+    }
+
+    /* Interior layer (Step 3) */
+    #interior-stage {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      overflow: hidden;
+      display: none;
+      background: #070505;
+      will-change: clip-path;
+    }
+    .interior-camera {
+      position: absolute;
+      inset: 0;
+      transform-origin: 50% 55%;
+      will-change: transform;
+    }
+    .interior-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    #interior-reveal-wrap {
+      position: absolute;
+      inset: 0;
+      clip-path: circle(0% at 50% 58%);
+      will-change: clip-path;
+      display: none;
+    }
+
+    /* Step 4: Pale Finish Summary Panel */
+    #finish-stage {
+      position: absolute;
+      inset: 0;
+      z-index: 12;
+      background: var(--finish-bg);
+      color: var(--finish-text);
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 84px clamp(20px, 4vw, 56px) clamp(24px, 3.5vh, 44px);
+      will-change: clip-path;
+    }
+
+    .finish-main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.95fr);
+      gap: clamp(20px, 3vw, 48px);
+      align-items: center;
+    }
+
+    .finish-car-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      max-height: 58dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #finish-top-img {
+      width: 100%;
+      max-width: 820px;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+      will-change: transform, opacity;
+    }
+
+    .finish-details {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      max-width: 540px;
+    }
+
+    .finish-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .finish-heading {
+      font-size: clamp(26px, 3.2vw, 40px);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+      color: var(--finish-text);
+    }
+
+    .finish-sub {
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--finish-muted);
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .spec-card {
+      background: #ffffff;
+      border: 1px solid rgba(20, 16, 16, 0.08);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      will-change: transform, opacity;
+    }
+
+    .spec-label {
+      font-size: 11px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--finish-muted);
+    }
+
+    .spec-value {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--finish-text);
+      letter-spacing: -0.01em;
+    }
+
+    .spec-meta {
+      font-size: 12px;
+      color: var(--finish-muted);
+    }
+
+    .finish-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+    }
+
+    .btn-dark {
+      appearance: none;
+      border: none;
+      background: var(--finish-text);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 11px 20px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+    .btn-dark:hover {
+      background: #2b2323;
+      transform: translateY(-1px);
+    }
+
+    .btn-outline-dark {
+      appearance: none;
+      border: 1px solid rgba(20, 16, 16, 0.2);
+      background: transparent;
+      color: var(--finish-text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 11px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+    .btn-outline-dark:hover {
+      border-color: var(--finish-text);
+      background: rgba(20, 16, 16, 0.04);
+    }
+
+    /* Dark wipe layer when leaving Finish */
+    #dark-return-wipe {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      background: var(--stage);
+      pointer-events: none;
+      display: none;
+      will-change: clip-path;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      height: 76px;
+      padding: 0 clamp(16px, 3.2vw, 40px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      pointer-events: none;
+    }
+    .topbar > * {
+      pointer-events: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      transition: color 0.3s ease;
+    }
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.1;
+    }
+    .brand-name {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .brand-sub {
+      font-size: 10px;
+      font-weight: 400;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .step-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bar);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      transition: background 0.3s ease, border-color 0.3s ease;
+    }
+
+    .step-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 8px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 0.2s ease, background 0.2s ease;
+      white-space: nowrap;
+    }
+    .step-tab .tab-num {
+      font-size: 10px;
+      opacity: 0.7;
+    }
+    .step-tab:hover {
+      color: var(--text);
+    }
+    .step-tab.active {
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--text);
+    }
+    .step-tab.active .tab-num {
+      color: var(--accent);
+      opacity: 1;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .about-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(42, 37, 37, 0.75);
+      backdrop-filter: blur(10px);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 9px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+    }
+    .about-btn:hover {
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .next-btn {
+      appearance: none;
+      border: none;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      padding: 10px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: transform 0.18s ease, filter 0.18s ease, background 0.2s ease;
+      white-space: nowrap;
+    }
+    .next-btn:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    /* Light-mode adaptation for topbar on Step 4 */
+    body.is-finish .brand {
+      color: var(--finish-text);
+    }
+    body.is-finish .brand-sub {
+      color: var(--finish-muted);
+    }
+    body.is-finish .step-tabs {
+      background: rgba(20, 16, 16, 0.07);
+      border-color: rgba(20, 16, 16, 0.08);
+    }
+    body.is-finish .step-tab {
+      color: var(--finish-muted);
+    }
+    body.is-finish .step-tab:hover {
+      color: var(--finish-text);
+    }
+    body.is-finish .step-tab.active {
+      background: #ffffff;
+      color: var(--finish-text);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+    body.is-finish .about-btn {
+      background: rgba(255, 255, 255, 0.8);
+      color: var(--finish-text);
+      border-color: rgba(20, 16, 16, 0.14);
+    }
+
+    /* Step 1: Colour Row */
+    .colour-panel {
+      position: fixed;
+      left: 50%;
+      bottom: clamp(20px, 4vh, 38px);
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .colour-panel.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(16px);
+      pointer-events: none;
+    }
+
+    .colour-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(42, 37, 37, 0.78);
+      backdrop-filter: blur(14px);
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .colour-opt {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px 6px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      transition: color 0.2s ease, background 0.2s ease;
+    }
+    .colour-opt:hover {
+      color: var(--text);
+    }
+    .colour-opt.active {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text);
+    }
+
+    .swatch-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      position: relative;
+      flex-shrink: 0;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .colour-opt.active .swatch-dot {
+      border-color: #ffffff;
+      transform: scale(1.08);
+    }
+
+    .step-hint {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+
+    /* Step 2: Wheel Cards on Right */
+    .wheel-panel {
+      position: fixed;
+      right: clamp(16px, 3.5vw, 44px);
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 20;
+      width: min(330px, 36vw);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .wheel-panel.hidden {
+      opacity: 0;
+      transform: translateY(-50%) translateX(24px);
+      pointer-events: none;
+    }
+
+    .panel-kicker {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .wheel-card {
+      appearance: none;
+      width: 100%;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(52, 44, 44, 0.86);
+      backdrop-filter: blur(14px);
+      border-radius: 16px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      font-family: inherit;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+    }
+    .wheel-card:hover {
+      border-color: rgba(255, 255, 255, 0.22);
+      transform: translateX(-2px);
+    }
+    .wheel-card.active {
+      border-color: var(--accent);
+      background: rgba(52, 44, 44, 0.96);
+    }
+
+    .wheel-thumb {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: #141111;
+    }
+
+    .wheel-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .wheel-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .wheel-sub {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    /* Step 3: Material Cards along Bottom */
+    .interior-panel {
+      position: fixed;
+      left: 50%;
+      bottom: clamp(18px, 3.5vh, 34px);
+      transform: translateX(-50%);
+      z-index: 20;
+      width: min(920px, 94vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .interior-panel.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(20px);
+      pointer-events: none;
+    }
+
+    .material-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .material-card {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(52, 44, 44, 0.86);
+      backdrop-filter: blur(14px);
+      border-radius: 14px;
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      font-family: inherit;
+      transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+    }
+    .material-card:hover {
+      border-color: rgba(255, 255, 255, 0.24);
+      transform: translateY(-2px);
+    }
+    .material-card.active {
+      border-color: var(--accent);
+      background: rgba(52, 44, 44, 0.98);
+    }
+
+    .material-swatch {
+      width: 44px;
+      height: 44px;
+      border-radius: 9px;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: #1b1717;
+    }
+
+    .material-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .material-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .material-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Personal Website / About Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(7, 5, 5, 0.72);
+      backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .modal-card {
+      width: min(480px, 100%);
+      background: #1a1616;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 20px;
+      padding: 28px;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-title {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .modal-role {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .modal-close {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: transparent;
+      color: var(--text);
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .modal-body {
+      font-size: 14px;
+      line-height: 1.6;
+      color: #d7cece;
+    }
+    .modal-links {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .modal-link-box {
+      background: var(--bar);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .modal-link-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .modal-link-val {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    /* Toast feedback */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 60;
+      background: var(--finish-text);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 10px 16px;
+      border-radius: 999px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 900px) {
+      .brand-sub {
+        display: none;
+      }
+      .step-tab {
+        padding: 7px 10px;
+        font-size: 11px;
+      }
+      .step-tab .tab-num {
+        display: none;
+      }
+      .wheel-panel {
+        width: min(300px, 88vw);
+        right: 50%;
+        top: auto;
+        bottom: 20px;
+        transform: translateX(50%);
+      }
+      .wheel-panel.hidden {
+        transform: translateX(50%) translateY(20px);
+      }
+      .material-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .finish-main {
+        grid-template-columns: 1fr;
+        align-content: start;
+        overflow-y: auto;
+      }
+      .finish-car-wrap {
+        max-height: 32dvh;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .topbar {
+        padding: 0 12px;
+      }
+      .about-btn {
+        display: none;
+      }
+      .colour-row {
+        flex-wrap: wrap;
+        justify-content: center;
+        border-radius: 20px;
+      }
+      .material-row {
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .material-swatch {
+        width: 34px;
+        height: 34px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="loader">
+    <div class="loader-mark">ANDERZ <span>//</span> VANTA R</div>
+    <div class="loader-track"><div class="loader-fill" id="loader-fill"></div></div>
+    <div class="loader-status" id="loader-status">Preparing studio assets…</div>
+  </div>
+
+  <div id="app">
+    <header class="topbar">
+      <a class="brand" href="#top" id="brand-link">
+        <span class="brand-dot"></span>
+        <span class="brand-text">
+          <span class="brand-name">Anderz</span>
+          <span class="brand-sub">VANTA R Studio</span>
+        </span>
+      </a>
+
+      <nav class="step-tabs" aria-label="Configuration steps">
+        <button class="step-tab active" data-step="0" type="button"><span class="tab-num">01</span>Colours</button>
+        <button class="step-tab" data-step="1" type="button"><span class="tab-num">02</span>Wheels</button>
+        <button class="step-tab" data-step="2" type="button"><span class="tab-num">03</span>Interior</button>
+        <button class="step-tab" data-step="3" type="button"><span class="tab-num">04</span>Finish</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button class="about-btn" id="about-btn" type="button">About</button>
+        <button class="next-btn" id="next-btn" type="button">Next step →</button>
+      </div>
+    </header>
+
+    <main class="stage-viewport" id="stage-viewport">
+      <div class="stage-tint" id="stage-tint"></div>
+
+      <div class="car-camera" id="car-camera">
+        <div class="car-frame" id="car-frame">
+          <img class="car-layer" id="car-base-img" alt="VANTA R side profile" />
+          <div id="car-reveal-wrap">
+            <img class="car-layer" id="car-reveal-img" alt="" />
+          </div>
+
+          <div class="wheel-overlay" id="wheel-overlay">
+            <img id="wheel-rim-img" alt="Front wheel rim" />
+            <img id="wheel-caliper-img" alt="Brake caliper" />
+          </div>
+        </div>
+      </div>
+
+      <section id="interior-stage" aria-label="Interior preview">
+        <div class="interior-camera" id="interior-camera">
+          <img class="interior-img" id="interior-base-img" alt="VANTA R cabin interior" />
+          <div id="interior-reveal-wrap">
+            <img class="interior-img" id="interior-reveal-img" alt="" />
+          </div>
+        </div>
+      </section>
+
+      <section id="finish-stage" aria-label="Configuration summary">
+        <div class="finish-main">
+          <div class="finish-car-wrap">
+            <img id="finish-top-img" alt="VANTA R top-down view" />
+          </div>
+
+          <div class="finish-details">
+            <div class="finish-eyebrow">Anderz Personal Edition · Build Sheet</div>
+            <h1 class="finish-heading">VANTA R Track Coupe</h1>
+            <p class="finish-sub">Your bespoke four-stage specification is ready. Review your selected paint, forged wheel set, and cabin trim below.</p>
+
+            <div class="spec-grid" id="spec-grid">
+              <div class="spec-card" data-spec="colour">
+                <span class="spec-label">Exterior Paint</span>
+                <span class="spec-value" id="spec-colour-val">Crimson</span>
+                <span class="spec-meta" id="spec-colour-meta">Deep Metallic</span>
+              </div>
+              <div class="spec-card" data-spec="wheel">
+                <span class="spec-label">Forged Wheels</span>
+                <span class="spec-value" id="spec-wheel-val">Aero Spoke</span>
+                <span class="spec-meta" id="spec-wheel-meta">Gunmetal 5 Double-Spoke</span>
+              </div>
+              <div class="spec-card" data-spec="interior">
+                <span class="spec-label">Cabin Trim</span>
+                <span class="spec-value" id="spec-interior-val">Carbon Bucket</span>
+                <span class="spec-meta" id="spec-interior-meta">Red Contrast Stitching</span>
+              </div>
+              <div class="spec-card" data-spec="chassis">
+                <span class="spec-label">Chassis Spec</span>
+                <span class="spec-value">Carbon Monocoque</span>
+                <span class="spec-meta">Anderz Studio Showcase</span>
+              </div>
+            </div>
+
+            <div class="finish-actions">
+              <button class="btn-dark" id="copy-spec-btn" type="button">Copy Spec Summary</button>
+              <button class="btn-outline-dark" id="back-to-colours-btn" type="button">Reconfigure</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="dark-return-wipe"></div>
+    </main>
+
+    <!-- Step 1 Controls: Colours -->
+    <div class="colour-panel" id="colour-panel">
+      <div class="colour-row" id="colour-row"></div>
+      <div class="step-hint">Click, scroll, swipe, or use arrow keys to preview paints</div>
+    </div>
+
+    <!-- Step 2 Controls: Wheels -->
+    <aside class="wheel-panel hidden" id="wheel-panel">
+      <div class="panel-kicker">Select Forged Wheel</div>
+      <div id="wheel-cards"></div>
+    </aside>
+
+    <!-- Step 3 Controls: Interior -->
+    <div class="interior-panel hidden" id="interior-panel">
+      <div class="material-row" id="material-row"></div>
+      <div class="step-hint">Select a cabin material to preview close-up trim</div>
+    </div>
+  </div>
+
+  <!-- Personal Website Modal -->
+  <div class="modal-backdrop" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="modal-title">Anderz</h2>
+          <div class="modal-role">[Your Role / Discipline · e.g. Design &amp; Creative Tech]</div>
+        </div>
+        <button class="modal-close" id="modal-close" type="button" aria-label="Close">×</button>
+      </div>
+      <p class="modal-body">
+        Welcome to my personal site and interactive VANTA R showcase. Every transition, wheel-layer separation, and colour reveal runs natively in the browser with canvas pixel processing and scripted rAF motion.
+      </p>
+      <div class="modal-links">
+        <div class="modal-link-box">
+          <span class="modal-link-label">Location</span>
+          <span class="modal-link-val">[Your City]</span>
+        </div>
+        <div class="modal-link-box">
+          <span class="modal-link-label">Contact</span>
+          <span class="modal-link-val">[hello@yourdomain.com]</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast">Spec summary copied</div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const higgs = (url, w) =>
+        `https://images.higgs.ai/?default=1&output=webp&url=${encodeURIComponent(url)}&w=${w}&q=85`;
+
+      const PAINTS = [
+        {
+          id: 'crimson',
+          name: 'Crimson',
+          sub: 'Deep Metallic',
+          swatch: '#9c1b1b',
+          tint: 'rgba(196, 42, 42, 0.22)',
+          sideUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062437_2a8444f8-f6f6-4207-8a98-89a8abfe8f20.png',
+          topUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062439_5628c6a1-be6d-4042-9ca3-4f1740da7b18.png'
+        },
+        {
+          id: 'ember',
+          name: 'Ember',
+          sub: 'Burnt Copper',
+          swatch: '#c45322',
+          tint: 'rgba(200, 88, 36, 0.22)',
+          sideUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062536_f2ef62ae-678c-4bbe-8709-72a2b92d65c3.png',
+          topUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062540_a7c18593-44fc-4826-bdd9-86bdebb7ad04.png'
+        },
+        {
+          id: 'carbon',
+          name: 'Carbon',
+          sub: 'Dark Graphite',
+          swatch: '#3a3a3e',
+          tint: 'rgba(120, 120, 128, 0.16)',
+          sideUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062537_5960ed82-0103-42e9-b21f-70447b19c036.png',
+          topUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062541_875bfe39-024f-403d-82c6-c86fe4100f11.png'
+        },
+        {
+          id: 'bone',
+          name: 'Bone',
+          sub: 'Warm Pearl',
+          swatch: '#ddd7cf',
+          tint: 'rgba(221, 215, 207, 0.16)',
+          sideUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062538_dc38f3f7-adb0-4614-844f-1db89777eb04.png',
+          topUrl: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062543_baee512f-6629-4405-a392-60c2748f8b08.png'
+        }
+      ];
+
+      const WHEEL_SHEET_URL =
+        'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062442_a369c22f-07bd-424c-9224-afc99d191f94.png';
+
+      const WHEELS = [
+        {
+          id: 'aero',
+          name: 'Aero Spoke',
+          sub: 'Gunmetal 5 double-spoke · Red caliper',
+          hub: { x: 477, y: 545 }
+        },
+        {
+          id: 'track',
+          name: 'Track Mesh',
+          sub: 'Black cross-mesh · Gold centre lock',
+          hub: { x: 1343, y: 535 }
+        },
+        {
+          id: 'turbine',
+          name: 'Turbine',
+          sub: 'Gloss black directional blades',
+          hub: { x: 2200, y: 525 }
+        }
+      ];
+
+      const INTERIORS = [
+        {
+          id: 'carbon',
+          name: 'Carbon Bucket',
+          sub: 'Red stitching',
+          url: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062440_a0501d36-5f4e-4989-a442-0e135e3a190c.png'
+        },
+        {
+          id: 'leather',
+          name: 'Black Leather',
+          sub: 'Perforated hide',
+          url: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062544_3b1ec3d5-5f77-4a44-b066-60c164b2b966.png'
+        },
+        {
+          id: 'alcantara',
+          name: 'Alcantara',
+          sub: 'Charcoal + red stripe',
+          url: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062546_1bcd073a-21dc-4136-8987-3b376b5aa645.png'
+        },
+        {
+          id: 'nappa',
+          name: 'Quilted Nappa',
+          sub: 'Diamond stitch',
+          url: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062625_5d775aee-fd95-44ed-9bb3-0bcf480e6b33.png'
+        },
+        {
+          id: 'mix',
+          name: 'Track Mix',
+          sub: 'Leather + Alcantara',
+          url: 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261205_062627_143b26f2-346a-4e17-8b67-9cfb8f01bcd0.png'
+        }
+      ];
+
+      // State
+      const state = {
+        step: 0,
+        paint: 0,
+        wheel: 0,
+        interior: 0,
+        assets: {
+          sideBlobs: [],
+          topUrls: [],
+          wheelLayers: [],
+          interiorUrls: [],
+          swatchBlobs: []
+        }
+      };
+
+      // DOM refs
+      const appEl = document.getElementById('app');
+      const loaderEl = document.getElementById('loader');
+      const loaderFill = document.getElementById('loader-fill');
+      const loaderStatus = document.getElementById('loader-status');
+
+      const stageTint = document.getElementById('stage-tint');
+      const carCamera = document.getElementById('car-camera');
+      const carFrame = document.getElementById('car-frame');
+      const carBaseImg = document.getElementById('car-base-img');
+      const carRevealWrap = document.getElementById('car-reveal-wrap');
+      const carRevealImg = document.getElementById('car-reveal-img');
+
+      const wheelOverlay = document.getElementById('wheel-overlay');
+      const wheelRimImg = document.getElementById('wheel-rim-img');
+      const wheelCaliperImg = document.getElementById('wheel-caliper-img');
+
+      const interiorStage = document.getElementById('interior-stage');
+      const interiorCamera = document.getElementById('interior-camera');
+      const interiorBaseImg = document.getElementById('interior-base-img');
+      const interiorRevealWrap = document.getElementById('interior-reveal-wrap');
+      const interiorRevealImg = document.getElementById('interior-reveal-img');
+
+      const finishStage = document.getElementById('finish-stage');
+      const finishTopImg = document.getElementById('finish-top-img');
+      const darkReturnWipe = document.getElementById('dark-return-wipe');
+
+      const colourPanel = document.getElementById('colour-panel');
+      const colourRow = document.getElementById('colour-row');
+      const wheelPanel = document.getElementById('wheel-panel');
+      const wheelCardsWrap = document.getElementById('wheel-cards');
+      const interiorPanel = document.getElementById('interior-panel');
+      const materialRow = document.getElementById('material-row');
+
+      const stepTabs = Array.from(document.querySelectorAll('.step-tab'));
+      const nextBtn = document.getElementById('next-btn');
+      const aboutBtn = document.getElementById('about-btn');
+      const aboutModal = document.getElementById('about-modal');
+      const modalClose = document.getElementById('modal-close');
+      const copySpecBtn = document.getElementById('copy-spec-btn');
+      const backToColoursBtn = document.getElementById('back-to-colours-btn');
+      const toastEl = document.getElementById('toast');
+
+      // requestAnimationFrame tween engine using performance.now()
+      const activeTweens = new Map();
+      const eases = {
+        linear: (t) => t,
+        outCubic: (t) => 1 - Math.pow(1 - t, 3),
+        outQuart: (t) => 1 - Math.pow(1 - t, 4),
+        inOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+        inQuad: (t) => t * t
+      };
+
+      function cancelTween(key) {
+        if (activeTweens.has(key)) {
+          cancelAnimationFrame(activeTweens.get(key));
+          activeTweens.delete(key);
+        }
+      }
+
+      function tween({ key, from = 0, to = 1, duration = 600, ease = 'outCubic', onUpdate, onComplete }) {
+        if (key) cancelTween(key);
+        const start = performance.now();
+        const easeFn = typeof ease === 'function' ? ease : (eases[ease] || eases.outCubic);
+
+        return new Promise((resolve) => {
+          function frame(now) {
+            const raw = Math.min(1, Math.max(0, (now - start) / duration));
+            const eased = easeFn(raw);
+            const value = from + (to - from) * eased;
+            if (onUpdate) onUpdate(value, eased, raw);
+            if (raw < 1) {
+              const id = requestAnimationFrame(frame);
+              if (key) activeTweens.set(key, id);
+            } else {
+              if (key) activeTweens.delete(key);
+              if (onComplete) onComplete();
+              resolve();
+            }
+          }
+          const id = requestAnimationFrame(frame);
+          if (key) activeTweens.set(key, id);
+        });
+      }
+
+      const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+
+      function loadImage(src) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('Failed to load ' + src));
+          img.src = src;
+        });
+      }
+
+      function canvasToBlobUrl(canvas, mime, quality) {
+        return new Promise((resolve) => {
+          canvas.toBlob((blob) => {
+            resolve(URL.createObjectURL(blob));
+          }, mime, quality);
+        });
+      }
+
+      // 1. Side views: levels clip round((v - 10) * 255 / 245), JPEG 0.92
+      async function processSideImage(img) {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const lut = new Uint8ClampedArray(256);
+        for (let i = 0; i < 256; i++) {
+          lut[i] = clamp(Math.round(((i - 10) * 255) / 245), 0, 255);
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          data[i] = lut[data[i]];
+          data[i + 1] = lut[data[i + 1]];
+          data[i + 2] = lut[data[i + 2]];
+        }
+        ctx.putImageData(imgData, 0, 0);
+        return canvasToBlobUrl(canvas, 'image/jpeg', 0.92);
+      }
+
+      // 2. Wheel layers & 300x300 thumbnails from wheel sheet
+      async function processWheelSheet(sheetImg) {
+        const scale = sheetImg.naturalWidth / 2688;
+        const srcCanvas = document.createElement('canvas');
+        srcCanvas.width = sheetImg.naturalWidth;
+        srcCanvas.height = sheetImg.naturalHeight;
+        const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        srcCtx.drawImage(sheetImg, 0, 0);
+
+        const results = [];
+        for (const wSpec of WHEELS) {
+          const hx = Math.round(wSpec.hub.x * scale);
+          const hy = Math.round(wSpec.hub.y * scale);
+          const cropSize = 680;
+          const half = 340;
+          const sx = hx - half;
+          const sy = hy - half;
+
+          const cropData = srcCtx.getImageData(sx, sy, cropSize, cropSize);
+          const px = cropData.data;
+          const len = cropSize * cropSize;
+          const redness = new Float32Array(len);
+
+          for (let i = 0; i < len; i++) {
+            const r = px[i * 4];
+            const g = px[i * 4 + 1];
+            const b = px[i * 4 + 2];
+            redness[i] = clamp((r - 1.5 * Math.max(g, b) - 25) / 40, 0, 1);
+          }
+
+          // 7x7 weighted max filter
+          const grown = new Float32Array(len);
+          for (let y = 0; y < cropSize; y++) {
+            for (let x = 0; x < cropSize; x++) {
+              let maxVal = 0;
+              for (let dy = -3; dy <= 3; dy++) {
+                const ny = y + dy;
+                if (ny < 0 || ny >= cropSize) continue;
+                for (let dx = -3; dx <= 3; dx++) {
+                  const nx = x + dx;
+                  if (nx < 0 || nx >= cropSize) continue;
+                  const weight = 1 - 0.12 * Math.max(Math.abs(dx), Math.abs(dy));
+                  const val = redness[ny * cropSize + nx] * weight;
+                  if (val > maxVal) maxVal = val;
+                }
+              }
+              grown[y * cropSize + x] = maxVal;
+            }
+          }
+
+          const rimCanvas = document.createElement('canvas');
+          rimCanvas.width = cropSize;
+          rimCanvas.height = cropSize;
+          const rimCtx = rimCanvas.getContext('2d');
+          const rimImgData = rimCtx.createImageData(cropSize, cropSize);
+          const rOut = rimImgData.data;
+
+          const calCanvas = document.createElement('canvas');
+          calCanvas.width = cropSize;
+          calCanvas.height = cropSize;
+          const calCtx = calCanvas.getContext('2d');
+          const calImgData = calCtx.createImageData(cropSize, cropSize);
+          const cOut = calImgData.data;
+
+          for (let y = 0; y < cropSize; y++) {
+            const dy = y - half;
+            for (let x = 0; x < cropSize; x++) {
+              const dx = x - half;
+              const dist = Math.hypot(dx, dy);
+              const roundAlpha = clamp((330 - dist) / 6, 0, 1);
+              const idx = y * cropSize + x;
+              const pIdx = idx * 4;
+              const gVal = grown[idx];
+
+              const origR = px[pIdx];
+              const origG = px[pIdx + 1];
+              const origB = px[pIdx + 2];
+
+              // Rotating rim: blend toward rgb(34,33,34) by grown redness
+              rOut[pIdx] = Math.round(origR + (34 - origR) * gVal);
+              rOut[pIdx + 1] = Math.round(origG + (33 - origG) * gVal);
+              rOut[pIdx + 2] = Math.round(origB + (34 - origB) * gVal);
+              rOut[pIdx + 3] = Math.round(roundAlpha * 255);
+
+              // Static caliper: original pixels, alpha = roundAlpha * grown
+              cOut[pIdx] = origR;
+              cOut[pIdx + 1] = origG;
+              cOut[pIdx + 2] = origB;
+              cOut[pIdx + 3] = Math.round(roundAlpha * gVal * 255);
+            }
+          }
+
+          rimCtx.putImageData(rimImgData, 0, 0);
+          calCtx.putImageData(calImgData, 0, 0);
+
+          // 780x780 -> 300x300 thumbnail
+          const thumbSrcSize = 780;
+          const thumbHalf = 390;
+          const tData = srcCtx.getImageData(hx - thumbHalf, hy - thumbHalf, thumbSrcSize, thumbSrcSize);
+          const tPx = tData.data;
+          for (let y = 0; y < thumbSrcSize; y++) {
+            const dy = y - thumbHalf;
+            for (let x = 0; x < thumbSrcSize; x++) {
+              const dx = x - thumbHalf;
+              const dist = Math.hypot(dx, dy);
+              const a = clamp((382 - dist) / 4, 0, 1);
+              tPx[(y * thumbSrcSize + x) * 4 + 3] = Math.round(a * 255);
+            }
+          }
+          const tTmp = document.createElement('canvas');
+          tTmp.width = thumbSrcSize;
+          tTmp.height = thumbSrcSize;
+          tTmp.getContext('2d').putImageData(tData, 0, 0);
+
+          const thumbCanvas = document.createElement('canvas');
+          thumbCanvas.width = 300;
+          thumbCanvas.height = 300;
+          const thumbCtx = thumbCanvas.getContext('2d');
+          thumbCtx.imageSmoothingEnabled = true;
+          thumbCtx.imageSmoothingQuality = 'high';
+          thumbCtx.drawImage(tTmp, 0, 0, 300, 300);
+
+          const [rimUrl, caliperUrl, thumbUrl] = await Promise.all([
+            canvasToBlobUrl(rimCanvas, 'image/webp', 0.9),
+            canvasToBlobUrl(calCanvas, 'image/webp', 0.9),
+            canvasToBlobUrl(thumbCanvas, 'image/webp', 0.9)
+          ]);
+
+          results.push({ rimUrl, caliperUrl, thumbUrl });
+        }
+        return results;
+      }
+
+      // 3. Material swatches: 700x700 at (380, 560) scaled by naturalWidth / 2688 -> 240x240
+      async function processMaterialSwatch(img) {
+        const scale = img.naturalWidth / 2688;
+        const sx = Math.round(380 * scale);
+        const sy = Math.round(560 * scale);
+        const sw = Math.round(700 * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 240;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, sx, sy, sw, sw, 0, 0, 240, 240);
+        return canvasToBlobUrl(canvas, 'image/webp', 0.9);
+      }
+
+      async function buildAssets() {
+        const totalTasks = PAINTS.length + 1 + INTERIORS.length + PAINTS.length;
+        let done = 0;
+        const tick = (label) => {
+          done++;
+          const pct = Math.round((done / totalTasks) * 100);
+          loaderFill.style.width = `${pct}%`;
+          if (label) loaderStatus.textContent = label;
+        };
+
+        // Load side views & process
+        const sidePromises = PAINTS.map(async (p, idx) => {
+          const img = await loadImage(higgs(p.sideUrl, 3840));
+          const blobUrl = await processSideImage(img);
+          state.assets.sideBlobs[idx] = blobUrl;
+          tick(`Calibrating ${p.name} studio render…`);
+        });
+
+        // Load top views
+        const topPromises = PAINTS.map(async (p, idx) => {
+          const url = higgs(p.topUrl, 2000);
+          const img = await loadImage(url);
+          if (img.decode) await img.decode().catch(() => {});
+          state.assets.topUrls[idx] = url;
+          tick(`Preparing ${p.name} top view…`);
+        });
+
+        // Load & process wheel sheet
+        const wheelPromise = (async () => {
+          const sheet = await loadImage(higgs(WHEEL_SHEET_URL, 2688));
+          state.assets.wheelLayers = await processWheelSheet(sheet);
+          tick('Separating wheel rims & calipers…');
+        })();
+
+        // Load interiors & create swatches
+        const interiorPromises = INTERIORS.map(async (item, idx) => {
+          const url = higgs(item.url, 2688);
+          const img = await loadImage(url);
+          if (img.decode) await img.decode().catch(() => {});
+          state.assets.interiorUrls[idx] = url;
+          state.assets.swatchBlobs[idx] = await processMaterialSwatch(img);
+          tick(`Sampling ${item.name} trim…`);
+        });
+
+        await Promise.all([...sidePromises, ...topPromises, wheelPromise, ...interiorPromises]);
+
+        // Set initial images & ensure decode()
+        carBaseImg.src = state.assets.sideBlobs[0];
+        wheelRimImg.src = state.assets.wheelLayers[0].rimUrl;
+        wheelCaliperImg.src = state.assets.wheelLayers[0].caliperUrl;
+        interiorBaseImg.src = state.assets.interiorUrls[0];
+        finishTopImg.src = state.assets.topUrls[0];
+
+        await Promise.all([
+          document.fonts.ready,
+          carBaseImg.decode().catch(() => {}),
+          wheelRimImg.decode().catch(() => {}),
+          wheelCaliperImg.decode().catch(() => {}),
+          interiorBaseImg.decode().catch(() => {}),
+          finishTopImg.decode().catch(() => {})
+        ]);
+      }
+
+      // Build UI Controls
+      function renderControls() {
+        colourRow.innerHTML = PAINTS.map(
+          (p, i) => `
+          <button class="colour-opt ${i === state.paint ? 'active' : ''}" data-paint="${i}" type="button">
+            <span class="swatch-dot" style="background:${p.swatch}"></span>
+            <span>${p.name}</span>
+          </button>`
+        ).join('');
+
+        wheelCardsWrap.innerHTML = WHEELS.map(
+          (w, i) => `
+          <button class="wheel-card ${i === state.wheel ? 'active' : ''}" data-wheel="${i}" type="button" style="margin-bottom:10px">
+            <img class="wheel-thumb" src="${state.assets.wheelLayers[i]?.thumbUrl || ''}" alt="${w.name}" />
+            <div class="wheel-info">
+              <span class="wheel-name">${w.name}</span>
+              <span class="wheel-sub">${w.sub}</span>
+            </div>
+          </button>`
+        ).join('');
+
+        materialRow.innerHTML = INTERIORS.map(
+          (m, i) => `
+          <button class="material-card ${i === state.interior ? 'active' : ''}" data-interior="${i}" type="button">
+            <img class="material-swatch" src="${state.assets.swatchBlobs[i] || ''}" alt="${m.name}" />
+            <div class="material-info">
+              <span class="material-name">${m.name}</span>
+              <span class="material-sub">${m.sub}</span>
+            </div>
+          </button>`
+        ).join('');
+      }
+
+      function updateActiveButtons() {
+        colourRow.querySelectorAll('.colour-opt').forEach((el, i) => {
+          el.classList.toggle('active', i === state.paint);
+        });
+        wheelCardsWrap.querySelectorAll('.wheel-card').forEach((el, i) => {
+          el.classList.toggle('active', i === state.wheel);
+        });
+        materialRow.querySelectorAll('.material-card').forEach((el, i) => {
+          el.classList.toggle('active', i === state.interior);
+        });
+        stepTabs.forEach((el, i) => {
+          el.classList.toggle('active', i === state.step);
+        });
+        nextBtn.textContent = state.step < 3 ? 'Next step →' : '← Back to Colours';
+      }
+
+      function updateSpecSummary() {
+        const p = PAINTS[state.paint];
+        const w = WHEELS[state.wheel];
+        const m = INTERIORS[state.interior];
+        document.getElementById('spec-colour-val').textContent = p.name;
+        document.getElementById('spec-colour-meta').textContent = p.sub;
+        document.getElementById('spec-wheel-val').textContent = w.name;
+        document.getElementById('spec-wheel-meta').textContent = w.sub;
+        document.getElementById('spec-interior-val').textContent = m.name;
+        document.getElementById('spec-interior-meta').textContent = m.sub;
+        finishTopImg.src = state.assets.topUrls[state.paint];
+      }
+
+      // Compute camera transform for Step 2 (2.23x zoom onto front wheel hub)
+      function getWheelCameraValues() {
+        const frameRect = carFrame.getBoundingClientRect();
+        const hubX = frameRect.left + frameRect.width * 0.268;
+        const hubY = frameRect.top + frameRect.height * 0.645;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const targetX = vw < 900 ? vw * 0.5 : vw * 0.35;
+        const targetY = vh * 0.52;
+        const scale = 2.23;
+        const dx = targetX - vw * 0.5 - (hubX - vw * 0.5) * scale;
+        const dy = targetY - vh * 0.5 - (hubY - vh * 0.5) * scale;
+        return { scale, dx, dy, targetX, targetY };
+      }
+
+      function applyCamera(scale, dx, dy) {
+        carCamera.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+      }
+
+      // Option previews
+      async function selectPaint(idx) {
+        if (idx === state.paint || idx < 0 || idx >= PAINTS.length) return;
+        state.paint = idx;
+        updateActiveButtons();
+        updateSpecSummary();
+
+        const paint = PAINTS[idx];
+        stageTint.style.setProperty('--tint-color', paint.tint);
+
+        if (!state.assets.sideBlobs[idx]) return;
+        carRevealImg.src = state.assets.sideBlobs[idx];
+        await carRevealImg.decode().catch(() => {});
+        carRevealWrap.style.display = 'block';
+        carRevealWrap.style.clipPath = 'circle(0% at 50% 54%)';
+
+        await tween({
+          key: 'paintReveal',
+          from: 0,
+          to: 150,
+          duration: 640,
+          ease: 'outCubic',
+          onUpdate: (r) => {
+            carRevealWrap.style.clipPath = `circle(${r}% at 50% 54%)`;
+          },
+          onComplete: () => {
+            carBaseImg.src = state.assets.sideBlobs[idx];
+            carRevealWrap.style.display = 'none';
+          }
+        });
+      }
+
+      async function selectWheel(idx) {
+        if (idx === state.wheel || idx < 0 || idx >= WHEELS.length) return;
+        state.wheel = idx;
+        updateActiveButtons();
+        updateSpecSummary();
+
+        // Spin old rim into motion blur
+        await tween({
+          key: 'wheelSpin',
+          from: 0,
+          to: 320,
+          duration: 240,
+          ease: 'inQuad',
+          onUpdate: (deg, eased) => {
+            wheelRimImg.style.transform = `rotate(${deg}deg)`;
+            wheelRimImg.style.filter = `blur(${(eased * 6).toFixed(1)}px)`;
+          }
+        });
+
+        // Swap to new rim + static caliper
+        const layer = state.assets.wheelLayers[idx];
+        if (!layer) return;
+        wheelRimImg.src = layer.rimUrl;
+        wheelCaliperImg.src = layer.caliperUrl;
+        await Promise.all([
+          wheelRimImg.decode().catch(() => {}),
+          wheelCaliperImg.decode().catch(() => {})
+        ]);
+
+        // Land new rim smoothly
+        await tween({
+          key: 'wheelSpin',
+          from: 320,
+          to: 720,
+          duration: 920,
+          ease: 'outQuart',
+          onUpdate: (deg, eased) => {
+            wheelRimImg.style.transform = `rotate(${deg}deg)`;
+            wheelRimImg.style.filter = `blur(${((1 - eased) * 6).toFixed(1)}px)`;
+          },
+          onComplete: () => {
+            wheelRimImg.style.transform = 'rotate(0deg)';
+            wheelRimImg.style.filter = 'none';
+          }
+        });
+      }
+
+      async function selectInterior(idx) {
+        if (idx === state.interior || idx < 0 || idx >= INTERIORS.length) return;
+        state.interior = idx;
+        updateActiveButtons();
+        updateSpecSummary();
+
+        // Cut to close-up
+        interiorCamera.style.transform = 'scale(1.42)';
+        if (!state.assets.interiorUrls[idx]) return;
+        interiorRevealImg.src = state.assets.interiorUrls[idx];
+        await interiorRevealImg.decode().catch(() => {});
+        interiorRevealWrap.style.display = 'block';
+        interiorRevealWrap.style.clipPath = 'circle(0% at 50% 58%)';
+
+        await Promise.all([
+          tween({
+            key: 'interiorGrow',
+            from: 0,
+            to: 150,
+            duration: 620,
+            ease: 'outCubic',
+            onUpdate: (r) => {
+              interiorRevealWrap.style.clipPath = `circle(${r}% at 50% 58%)`;
+            },
+            onComplete: () => {
+              interiorBaseImg.src = state.assets.interiorUrls[idx];
+              interiorRevealWrap.style.display = 'none';
+            }
+          }),
+          tween({
+            key: 'interiorZoom',
+            from: 1.42,
+            to: 1,
+            duration: 780,
+            ease: 'outCubic',
+            onUpdate: (s) => {
+              interiorCamera.style.transform = `scale(${s})`;
+            }
+          })
+        ]);
+      }
+
+      // Step Transitions
+      let isTransitioning = false;
+
+      async function goToStep(targetStep) {
+        if (targetStep === state.step || isTransitioning) return;
+        isTransitioning = true;
+        const prevStep = state.step;
+        state.step = targetStep;
+        updateActiveButtons();
+
+        // Hide all step panels first
+        colourPanel.classList.toggle('hidden', targetStep !== 0);
+        wheelPanel.classList.toggle('hidden', targetStep !== 1);
+        interiorPanel.classList.toggle('hidden', targetStep !== 2);
+
+        // Leaving Step 4 (Finish): wipe dark scene in from right
+        if (prevStep === 3) {
+          document.body.classList.remove('is-finish');
+          darkReturnWipe.style.display = 'block';
+          darkReturnWipe.style.clipPath = 'inset(0 0 0 100%)';
+
+          // Prepare target dark state behind wipe
+          if (targetStep === 0) {
+            interiorStage.style.display = 'none';
+            wheelOverlay.classList.remove('visible');
+            applyCamera(1, 0, 0);
+          } else if (targetStep === 1) {
+            interiorStage.style.display = 'none';
+            wheelOverlay.classList.add('visible');
+            const cam = getWheelCameraValues();
+            applyCamera(cam.scale, cam.dx, cam.dy);
+          } else if (targetStep === 2) {
+            interiorStage.style.display = 'block';
+            interiorStage.style.clipPath = 'none';
+            interiorCamera.style.transform = 'scale(1)';
+          }
+
+          await tween({
+            key: 'stepWipe',
+            from: 100,
+            to: 0,
+            duration: 680,
+            ease: 'inOutCubic',
+            onUpdate: (pct) => {
+              darkReturnWipe.style.clipPath = `inset(0 0 0 ${pct}%)`;
+            },
+            onComplete: () => {
+              finishStage.style.display = 'none';
+              darkReturnWipe.style.display = 'none';
+            }
+          });
+          isTransitioning = false;
+          return;
+        }
+
+        // Entering Step 4 (Finish): pale summary panel wipes in from right
+        if (targetStep === 3) {
+          updateSpecSummary();
+          document.body.classList.add('is-finish');
+          finishStage.style.display = 'flex';
+          finishStage.style.clipPath = 'inset(0 0 0 100%)';
+          finishTopImg.style.transform = 'translateX(60px)';
+          finishTopImg.style.opacity = '0';
+          const cards = Array.from(document.querySelectorAll('.spec-card'));
+          cards.forEach((c) => {
+            c.style.opacity = '0';
+            c.style.transform = 'translateY(16px)';
+          });
+
+          await tween({
+            key: 'stepWipe',
+            from: 100,
+            to: 0,
+            duration: 720,
+            ease: 'inOutCubic',
+            onUpdate: (pct) => {
+              finishStage.style.clipPath = `inset(0 0 0 ${pct}%)`;
+            }
+          });
+
+          tween({
+            key: 'topSlide',
+            from: 0,
+            to: 1,
+            duration: 620,
+            ease: 'outCubic',
+            onUpdate: (_, eased) => {
+              finishTopImg.style.transform = `translateX(${(1 - eased) * 60}px)`;
+              finishTopImg.style.opacity = String(eased);
+            }
+          });
+
+          cards.forEach((card, i) => {
+            setTimeout(() => {
+              tween({
+                key: `specCard${i}`,
+                from: 0,
+                to: 1,
+                duration: 420,
+                ease: 'outCubic',
+                onUpdate: (_, eased) => {
+                  card.style.opacity = String(eased);
+                  card.style.transform = `translateY(${(1 - eased) * 16}px)`;
+                }
+              });
+            }, i * 70);
+          });
+
+          isTransitioning = false;
+          return;
+        }
+
+        // Entering Step 3 (Interior): circle opens on front wheel hub + cabin zooms 3x -> 1x
+        if (targetStep === 2) {
+          const cam = getWheelCameraValues();
+          const cx = ((cam.targetX / window.innerWidth) * 100).toFixed(2);
+          const cy = ((cam.targetY / window.innerHeight) * 100).toFixed(2);
+
+          interiorStage.style.display = 'block';
+          interiorStage.style.clipPath = `circle(0% at ${cx}% ${cy}%)`;
+          interiorCamera.style.transform = 'scale(3)';
+
+          await Promise.all([
+            tween({
+              key: 'interiorFlood',
+              from: 0,
+              to: 165,
+              duration: 860,
+              ease: 'outCubic',
+              onUpdate: (r) => {
+                interiorStage.style.clipPath = `circle(${r}% at ${cx}% ${cy}%)`;
+              },
+              onComplete: () => {
+                interiorStage.style.clipPath = 'none';
+              }
+            }),
+            tween({
+              key: 'interiorScale',
+              from: 3,
+              to: 1,
+              duration: 940,
+              ease: 'outCubic',
+              onUpdate: (s) => {
+                interiorCamera.style.transform = `scale(${s})`;
+              }
+            })
+          ]);
+
+          isTransitioning = false;
+          return;
+        }
+
+        // Entering Step 2 (Wheels): zoom 2.23x onto front wheel + spin & slow
+        if (targetStep === 1) {
+          if (prevStep === 2) {
+            // Returning from Interior to Wheels
+            const cam = getWheelCameraValues();
+            const cx = ((cam.targetX / window.innerWidth) * 100).toFixed(2);
+            const cy = ((cam.targetY / window.innerHeight) * 100).toFixed(2);
+            applyCamera(cam.scale, cam.dx, cam.dy);
+            wheelOverlay.classList.add('visible');
+
+            await tween({
+              key: 'interiorFlood',
+              from: 165,
+              to: 0,
+              duration: 700,
+              ease: 'inOutCubic',
+              onUpdate: (r) => {
+                interiorStage.style.clipPath = `circle(${r}% at ${cx}% ${cy}%)`;
+              },
+              onComplete: () => {
+                interiorStage.style.display = 'none';
+              }
+            });
+          } else {
+            const cam = getWheelCameraValues();
+            wheelOverlay.classList.add('visible');
+            await Promise.all([
+              tween({
+                key: 'camZoom',
+                from: 0,
+                to: 1,
+                duration: 850,
+                ease: 'inOutCubic',
+                onUpdate: (_, eased) => {
+                  const s = 1 + (cam.scale - 1) * eased;
+                  applyCamera(s, cam.dx * eased, cam.dy * eased);
+                }
+              }),
+              tween({
+                key: 'wheelSpin',
+                from: 0,
+                to: 720,
+                duration: 1350,
+                ease: 'outQuart',
+                onUpdate: (deg) => {
+                  wheelRimImg.style.transform = `rotate(${deg}deg)`;
+                },
+                onComplete: () => {
+                  wheelRimImg.style.transform = 'rotate(0deg)';
+                }
+              })
+            ]);
+          }
+          isTransitioning = false;
+          return;
+        }
+
+        // Entering Step 1 (Colours)
+        if (targetStep === 0) {
+          if (prevStep === 2) {
+            interiorStage.style.display = 'none';
+          }
+          const cam = getWheelCameraValues();
+          const startScale = prevStep === 1 ? cam.scale : 1;
+          const startDx = prevStep === 1 ? cam.dx : 0;
+          const startDy = prevStep === 1 ? cam.dy : 0;
+
+          await tween({
+            key: 'camZoom',
+            from: 0,
+            to: 1,
+            duration: 750,
+            ease: 'inOutCubic',
+            onUpdate: (_, eased) => {
+              const s = startScale + (1 - startScale) * eased;
+              applyCamera(s, startDx * (1 - eased), startDy * (1 - eased));
+            },
+            onComplete: () => {
+              wheelOverlay.classList.remove('visible');
+            }
+          });
+          isTransitioning = false;
+        }
+      }
+
+      // Option stepping (mouse wheel, touch swipe, arrow keys) — clamped at first/last, never changes step
+      function stepCurrentOption(delta) {
+        if (state.step === 0) {
+          const next = clamp(state.paint + delta, 0, PAINTS.length - 1);
+          selectPaint(next);
+        } else if (state.step === 1) {
+          const next = clamp(state.wheel + delta, 0, WHEELS.length - 1);
+          selectWheel(next);
+        } else if (state.step === 2) {
+          const next = clamp(state.interior + delta, 0, INTERIORS.length - 1);
+          selectInterior(next);
+        }
+      }
+
+      // Event listeners
+      colourRow.addEventListener('click', (e) => {
+        const btn = e.target.closest('.colour-opt');
+        if (btn) selectPaint(Number(btn.dataset.paint));
+      });
+
+      wheelCardsWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('.wheel-card');
+        if (btn) selectWheel(Number(btn.dataset.wheel));
+      });
+
+      materialRow.addEventListener('click', (e) => {
+        const btn = e.target.closest('.material-card');
+        if (btn) selectInterior(Number(btn.dataset.interior));
+      });
+
+      stepTabs.forEach((tab) => {
+        tab.addEventListener('click', () => goToStep(Number(tab.dataset.step)));
+      });
+
+      nextBtn.addEventListener('click', () => {
+        if (state.step < 3) goToStep(state.step + 1);
+        else goToStep(0);
+      });
+
+      backToColoursBtn.addEventListener('click', () => goToStep(0));
+
+      // Arrow keys only step options of current step
+      window.addEventListener('keydown', (e) => {
+        if (aboutModal.classList.contains('open')) {
+          if (e.key === 'Escape') aboutModal.classList.remove('open');
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          stepCurrentOption(1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          stepCurrentOption(-1);
+        }
+      });
+
+      // Mouse wheel only steps options of current step (debounced)
+      let lastWheelAt = 0;
+      window.addEventListener(
+        'wheel',
+        (e) => {
+          if (aboutModal.classList.contains('open')) return;
+          const now = performance.now();
+          if (now - lastWheelAt < 260) return;
+          const mag = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+          if (Math.abs(mag) < 12) return;
+          lastWheelAt = now;
+          stepCurrentOption(mag > 0 ? 1 : -1);
+        },
+        { passive: true }
+      );
+
+      // Touch swipe only steps options of current step
+      let touchStartX = null;
+      let touchStartY = null;
+      window.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+        },
+        { passive: true }
+      );
+      window.addEventListener(
+        'touchend',
+        (e) => {
+          if (touchStartX === null || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const dy = e.changedTouches[0].clientY - touchStartY;
+          touchStartX = null;
+          touchStartY = null;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 36) return;
+          if (Math.abs(dx) >= Math.abs(dy)) {
+            stepCurrentOption(dx < 0 ? 1 : -1);
+          } else {
+            stepCurrentOption(dy < 0 ? 1 : -1);
+          }
+        },
+        { passive: true }
+      );
+
+      // Resize keeps Step 2 camera locked to front wheel
+      window.addEventListener('resize', () => {
+        if (state.step === 1 && !isTransitioning) {
+          const cam = getWheelCameraValues();
+          applyCamera(cam.scale, cam.dx, cam.dy);
+        }
+      });
+
+      // About modal
+      aboutBtn.addEventListener('click', () => aboutModal.classList.add('open'));
+      modalClose.addEventListener('click', () => aboutModal.classList.remove('open'));
+      aboutModal.addEventListener('click', (e) => {
+        if (e.target === aboutModal) aboutModal.classList.remove('open');
+      });
+
+      // Copy spec summary
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+      }
+
+      copySpecBtn.addEventListener('click', async () => {
+        const text = `Anderz — VANTA R Spec: ${PAINTS[state.paint].name} (${PAINTS[state.paint].sub}) | ${WHEELS[state.wheel].name} | ${INTERIORS[state.interior].name}`;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast('Spec summary copied');
+        } catch {
+          showToast('Could not copy spec');
+        }
+      });
+
+      // Boot sequence
+      buildAssets()
+        .then(() => {
+          renderControls();
+          updateActiveButtons();
+          updateSpecSummary();
+          stageTint.style.setProperty('--tint-color', PAINTS[0].tint);
+          tween({
+            key: 'appFadeIn',
+            from: 0,
+            to: 1,
+            duration: 500,
+            ease: 'outCubic',
+            onUpdate: (v) => {
+              appEl.style.opacity = String(v);
+            }
+          });
+          loaderEl.classList.add('hidden');
+        })
+        .catch((err) => {
+          console.error(err);
+          renderControls();
+          updateActiveButtons();
+          updateSpecSummary();
+          stageTint.style.setProperty('--tint-color', PAINTS[0].tint);
+          loaderStatus.textContent = 'Some studio assets failed to load — showing available view.';
+          appEl.style.opacity = '1';
+          setTimeout(() => loaderEl.classList.add('hidden'), 800);
+        });
+    })();
+  </script>
+</body>
+</html>
